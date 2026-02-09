@@ -2,13 +2,17 @@ const browserApi = typeof browser !== 'undefined' ? browser : chrome;
 
 const OPENAI_KEY_STORAGE_KEY = 'personalizeOpenAiApiKey';
 const DEBUG_MODE_KEY = 'personalizeDebugMode';
+const CHANGE_LEVEL_KEY = 'personalizeChangeLevel';
 
 const elements = {
   openAiKey: document.getElementById('openai-key'),
   saveKey: document.getElementById('save-key'),
   keyStatus: document.getElementById('key-status'),
   debugMode: document.getElementById('debug-mode'),
-  debugStatus: document.getElementById('debug-status')
+  debugStatus: document.getElementById('debug-status'),
+  changeLevel: document.getElementById('change-level'),
+  saveChangeLevel: document.getElementById('save-change-level'),
+  changeLevelStatus: document.getElementById('change-level-status')
 };
 
 function setStatus(element, message, isError = false) {
@@ -39,7 +43,8 @@ async function loadSettings() {
   try {
     const stored = await browserApi.storage.local.get({
       [OPENAI_KEY_STORAGE_KEY]: '',
-      [DEBUG_MODE_KEY]: false
+      [DEBUG_MODE_KEY]: false,
+      [CHANGE_LEVEL_KEY]: 'medium'
     });
 
     elements.openAiKey.value = stored[OPENAI_KEY_STORAGE_KEY] ?? '';
@@ -47,6 +52,9 @@ async function loadSettings() {
     elements.debugMode.checked = debugEnabled;
     if (debugEnabled) {
       setStatus(elements.debugStatus, 'デバッグログが有効です。');
+    }
+    if (elements.changeLevel) {
+      elements.changeLevel.value = stored[CHANGE_LEVEL_KEY] || 'medium';
     }
   } catch (error) {
     console.warn('[personalize] Failed to load settings', error);
@@ -88,6 +96,17 @@ async function handleDebugToggle(event) {
   }
 }
 
+async function handleSaveChangeLevel() {
+  const value = elements.changeLevel?.value || 'medium';
+  try {
+    await browserApi.storage.local.set({ [CHANGE_LEVEL_KEY]: value });
+    setStatus(elements.changeLevelStatus, '設定を保存しました。');
+  } catch (error) {
+    console.warn('[personalize] Failed to save change level', error);
+    setStatus(elements.changeLevelStatus, '設定の保存に失敗しました。', true);
+  }
+}
+
 void loadSettings();
 
 if (elements.saveKey) {
@@ -96,4 +115,8 @@ if (elements.saveKey) {
 
 if (elements.debugMode) {
   elements.debugMode.addEventListener('change', handleDebugToggle);
+}
+
+if (elements.saveChangeLevel) {
+  elements.saveChangeLevel.addEventListener('click', handleSaveChangeLevel);
 }

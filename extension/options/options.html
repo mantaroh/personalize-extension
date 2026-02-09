@@ -39,6 +39,21 @@
         </div>
         <p class="status" id="debug-status" aria-live="polite"></p>
       </section>
+
+      <section class="panel">
+        <h2>パーソナライズの強さ</h2>
+        <p class="description">ページの変更度合いを選択します（小・中・大）。</p>
+        <div class="field">
+          <label for="change-level">変更の許容度</label>
+          <select id="change-level" name="change-level">
+            <option value="small">小（色・余白など軽微な調整）</option>
+            <option value="medium">中（タイポグラフィや配色を中心に変更）</option>
+            <option value="large">大（レイアウト含め大きく変更。ただし安全な範囲に限定）</option>
+          </select>
+        </div>
+        <button class="primary" id="save-change-level" type="button">設定を保存</button>
+        <p class="status" id="change-level-status" aria-live="polite"></p>
+      </section>
     </main>
     <script src="options.js"></script>
   </body>
