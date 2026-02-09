@@ -10,7 +10,7 @@ const DATABASE_VERSION = 1;
 const PAGE_FEATURE_STORE = 'pageFeatures';
 const INTERACTION_STORE = 'interactionLogs';
 const OPENAI_KEY_STORAGE_KEY = 'personalizeOpenAiApiKey';
-const OPENAI_MODEL_NAME = 'gpt-5.0-multimodal-preview';
+const OPENAI_MODEL_NAME = 'gpt-4o-mini';
 const PERSONALIZE_MENU_ID = 'personalize-apply-visual-change';
 const PERSONALIZE_MENU_TITLE = 'ページの見た目をパーソナライズ';
 
