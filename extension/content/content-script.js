@@ -218,7 +218,7 @@ if (window.top === window.self) {
   initializeDebugState();
 
   const scrollInterval = 1500;
-  const selectionInterval = 800;
+  const selectionInterval = 1200;
   let lastScrollSent = 0;
   let lastSelectionSent = 0;
 
@@ -283,6 +283,10 @@ if (window.top === window.self) {
           applyHighlight(response.preferences.highlightColor);
           logger.info('Applied personalization highlight', response.preferences.highlightColor);
           refreshDiagnostics('ハイライト適用');
+        } else {
+          if (debugState.enabled) {
+            updateDebugIndicator('パーソナライズ設定未設定（オプション画面で設定）');
+          }
         }
       } catch (error) {
         logger.warn('Unable to load personalization preferences', error);

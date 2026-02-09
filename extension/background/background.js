@@ -416,6 +416,73 @@ function buildVisualTrendDescription({
   return trendParts.join(' ');
 }
 
+// Chrome MV3: Offscreen document helpers (no-op on Firefox MV2)
+async function ensureOffscreenDocument() {
+  try {
+    if (!chrome?.offscreen) return false;
+    if (typeof chrome.offscreen.hasDocument === 'function') {
+      const has = await chrome.offscreen.hasDocument();
+      if (has) return true;
+    }
+    await chrome.offscreen.createDocument({
+      url: chrome.runtime.getURL('background/offscreen.html'),
+      reasons: ['DOM_SCRAPING'],
+      justification: 'Parse HTML from history URLs to extract metrics safely in MV3.'
+    });
+    return true;
+  } catch (e) {
+    logger.warn('Offscreen document creation failed', e);
+    return false;
+  }
+}
+
+async function analyzeUrlViaOffscreen(url) {
+  const ok = await ensureOffscreenDocument();
+  if (!ok) return null;
+  return new Promise((resolve) => {
+    function onMessage(msg) {
+      if (msg?.type !== 'OFFSCREEN_ANALYZE_RESULT' || msg?.url !== url) return;
+      chrome.runtime.onMessage.removeListener(onMessage);
+      resolve(msg.result || null);
+    }
+    chrome.runtime.onMessage.addListener(onMessage);
+    chrome.runtime.sendMessage({ type: 'OFFSCREEN_ANALYZE_REQUEST', url });
+    setTimeout(() => {
+      chrome.runtime.onMessage.removeListener(onMessage);
+      resolve(null);
+    }, 9000);
+  });
+}
+
+// Safe fetch with timeout and size cap
+async function safeFetch(url, { timeoutMs = 7000, maxBytes = 1200000 } = {}) {
+  const controller = new AbortController();
+  const t = setTimeout(() => controller.abort(), timeoutMs);
+  try {
+    const res = await fetch(url, { method: 'GET', signal: controller.signal });
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    const ct = res.headers.get('content-type') || '';
+    if (!/text\/(html|plain)/i.test(ct)) throw new Error(`Unsupported content-type: ${ct}`);
+    if (!res.body || !res.body.getReader) {
+      return await res.text();
+    }
+    const reader = res.body.getReader();
+    let received = 0;
+    const chunks = [];
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      received += value.byteLength;
+      if (received > maxBytes) throw new Error('Response too large');
+      chunks.push(value);
+    }
+    const decoder = new TextDecoder('utf-8');
+    return chunks.map((c) => decoder.decode(c, { stream: true })).join('');
+  } finally {
+    clearTimeout(t);
+  }
+}
+
 async function loadOpenAiApiKey() {
   try {
     const storage = await browserApi.storage.local.get({ [OPENAI_KEY_STORAGE_KEY]: null });
@@ -567,28 +634,34 @@ async function analyzeHistoryEntry(historyItem) {
   };
 
   try {
-    const response = await fetch(url, { method: 'GET' });
-    if (response.ok) {
-      const html = await response.text();
-      const parser = new DOMParser();
-      const doc = parser.parseFromString(html, 'text/html');
-      title = doc.title || title;
-      const textContent = doc.body ? doc.body.textContent || '' : '';
-      bodyText = textContent.replace(/\s+/g, ' ').trim();
-
-      const headings = doc.querySelectorAll('h1, h2, h3, h4, h5, h6');
-      const paragraphs = doc.querySelectorAll('p');
-      const images = doc.querySelectorAll('img');
-      const paragraphsLength = Array.from(paragraphs).map((p) => (p.textContent || '').trim().length);
-      const totalParagraphLength = paragraphsLength.reduce((acc, length) => acc + length, 0);
-
+    let parsed = null;
+    if (typeof DOMParser === 'undefined' && chrome?.offscreen) {
+      parsed = await analyzeUrlViaOffscreen(url);
+    }
+    if (!parsed) {
+      const html = await safeFetch(url).catch(() => '');
+      // 簡易抽出（タグ除去）
+      const textContent = html.replace(/<script[\s\S]*?<\/script>/gi, '')
+                              .replace(/<style[\s\S]*?<\/style>/gi, '')
+                              .replace(/<[^>]+>/g, ' ')
+                              .replace(/\s+/g, ' ')
+                              .trim();
+      bodyText = textContent;
+      const headings = (html.match(/<h[1-6][^>]*>/gi) || []).length;
+      const paragraphs = (html.match(/<p[^>]*>/gi) || []).length;
+      const images = (html.match(/<img[^>]*>/gi) || []).length;
+      const avgLen = paragraphs ? Math.min(textContent.length / paragraphs, textContent.length) : textContent.length;
       documentMetrics = {
-        headingCount: headings.length,
-        paragraphCount: paragraphs.length,
-        imageCount: images.length,
-        averageParagraphLength: paragraphsLength.length ? totalParagraphLength / paragraphsLength.length : 0,
-        textToImageRatio: images.length ? paragraphs.length / images.length : paragraphs.length
+        headingCount: headings,
+        paragraphCount: paragraphs,
+        imageCount: images,
+        averageParagraphLength: avgLen,
+        textToImageRatio: images ? paragraphs / images : paragraphs
       };
+    } else {
+      title = parsed.title || title;
+      bodyText = parsed.bodyText || '';
+      documentMetrics = parsed.metrics || documentMetrics;
     }
   } catch (error) {
     logger.warn('Failed to fetch or parse history page for analysis', url, error);
