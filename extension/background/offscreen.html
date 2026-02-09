@@ -1,0 +1,46 @@
+<!doctype html>
+<html>
+  <head><meta charset="utf-8"></head>
+  <body>
+    <script>
+      const browserApi = typeof browser !== 'undefined' ? browser : chrome;
+      async function analyze(url) {
+        try {
+          const res = await fetch(url, { method: 'GET' });
+          if (!res.ok) throw new Error('HTTP ' + res.status);
+          const html = await res.text();
+          const parser = new DOMParser();
+          const doc = parser.parseFromString(html, 'text/html');
+          const title = doc.title || '';
+          const text = (doc.body?.textContent || '').replace(/\s+/g, ' ').trim();
+          const headings = doc.querySelectorAll('h1,h2,h3,h4,h5,h6').length;
+          const paragraphs = doc.querySelectorAll('p').length;
+          const images = doc.querySelectorAll('img').length;
+          const avgLen = paragraphs ? Math.min(text.length / paragraphs, text.length) : text.length;
+          return {
+            title,
+            bodyText: text,
+            metrics: {
+              headingCount: headings,
+              paragraphCount: paragraphs,
+              imageCount: images,
+              averageParagraphLength: avgLen,
+              textToImageRatio: images ? paragraphs / images : paragraphs
+            }
+          };
+        } catch (e) {
+          return null;
+        }
+      }
+
+      browserApi.runtime.onMessage.addListener((msg, sender, sendResponse) => {
+        if (msg?.type === 'OFFSCREEN_ANALYZE_REQUEST' && typeof msg.url === 'string') {
+          analyze(msg.url).then((result) => {
+            browserApi.runtime.sendMessage({ type: 'OFFSCREEN_ANALYZE_RESULT', url: msg.url, result });
+          });
+          sendResponse(true);
+        }
+      });
+    </script>
+  </body>
+</html>
