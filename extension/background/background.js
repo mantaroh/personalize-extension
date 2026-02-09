@@ -11,6 +11,7 @@ const PAGE_FEATURE_STORE = 'pageFeatures';
 const INTERACTION_STORE = 'interactionLogs';
 const OPENAI_KEY_STORAGE_KEY = 'personalizeOpenAiApiKey';
 const OPENAI_MODEL_NAME = 'gpt-4o-mini';
+const CHANGE_LEVEL_KEY = 'personalizeChangeLevel';
 const PERSONALIZE_MENU_ID = 'personalize-apply-visual-change';
 const PERSONALIZE_MENU_TITLE = 'ページの見た目をパーソナライズ';
 
@@ -1048,14 +1049,22 @@ function buildInteractionSummary(logs) {
   ].join(' / ');
 }
 
-async function runGpt5PageCustomizationProposal({ pageSnapshot, historySummary, interactionSummary }, apiKey) {
+async function runGpt5PageCustomizationProposal({ pageSnapshot, historySummary, interactionSummary, changeLevel }, apiKey) {
   const key = apiKey || (await loadOpenAiApiKey());
   if (!key) {
     return null;
   }
 
   // AI には分析→類推→提案のステップを明示し、返却フォーマットを固定してパースしやすくする
+  const level = changeLevel || 'medium';
+  const scopeByLevel = {
+    small: '小: 色/余白/境界線/微調整中心。主要レイアウトや情報階層は維持。',
+    medium: '中: タイポグラフィ（行間/字間/サイズ）、配色、CTAの視認性改善。レイアウトは限定的に変更。',
+    large: '大: セクションのパディング/グリッド/カード化などレイアウトも積極変更。ただし主要コンテンツは非表示にしない。'
+  }[level];
+
   const prompt = `あなたはパーソナライズ拡張のAIエージェントです。\n` +
+    `変更レベル: ${level}（${scopeByLevel}）\n` +
     `1. 現在のページを分析\n` +
     `2. 類似ページ傾向から類推\n` +
     `3. 操作ログから変更方針を提案\n` +
@@ -1113,16 +1122,24 @@ async function runGpt5PageCustomizationProposal({ pageSnapshot, historySummary, 
   }
 }
 
-async function runGpt5PageCss({ pageSnapshot, proposal }, apiKey) {
+async function runGpt5PageCss({ pageSnapshot, proposal, changeLevel }, apiKey) {
   const key = apiKey || (await loadOpenAiApiKey());
   if (!key) {
     return null;
   }
 
   // CSSのみ返させて危険な構文を避けることで、適用時の安全性を担保する
+  const level = changeLevel || 'medium';
+  const cssScope = {
+    small: '小: 色(variables可), 余白(margin/padding), ボーダー, フォントサイズ微調整(±10%), 行間/字間の軽微な改善。',
+    medium: '中: タイポグラフィ(±20%)、配色、ボタン/リンク/カードの視認性、背景色・セクションパディングの調整。',
+    large: '大: グリッド/フレックスのレイアウト再配置、カード化/シャドウ付与、大きめの余白/フォント変更。主要要素を非表示にしない。'
+  }[level];
+
   const prompt = `次のページに対し、提案に沿ったCSSのみを出力してください。\n` +
+    `変更レベル: ${level}（${cssScope}）\n` +
     `制約: @importは禁止。bodyやmain、section、h1-h3、p、a、buttonなど一般的な要素へのスタイル変更のみ。` +
-    `display:noneで主要コンテンツを隠さない。\n` +
+    `display:noneで主要コンテンツを隠さない。危険なセレクタやスクリプト挿入は禁止。\n` +
     `提案: ${proposal || '不明'}\n` +
     `HTML抜粋:\n${pageSnapshot.domSnippet || 'なし'}\n` +
     `現在のスタイル要約:\n${pageSnapshot.styleSummary || '不明'}\n`;
@@ -1381,8 +1398,11 @@ async function sendPagePersonalization(tab) {
     return;
   }
 
+  const storage = await browserApi.storage.local.get({ [CHANGE_LEVEL_KEY]: 'medium' });
+  const changeLevel = storage[CHANGE_LEVEL_KEY] || 'medium';
+
   const proposalResult = await runGpt5PageCustomizationProposal(
-    { pageSnapshot, historySummary, interactionSummary },
+    { pageSnapshot, historySummary, interactionSummary, changeLevel },
     apiKey
   );
   if (!proposalResult?.proposal) {
@@ -1390,7 +1410,7 @@ async function sendPagePersonalization(tab) {
     return;
   }
 
-  const cssText = await runGpt5PageCss({ pageSnapshot, proposal: proposalResult.proposal }, apiKey);
+  const cssText = await runGpt5PageCss({ pageSnapshot, proposal: proposalResult.proposal, changeLevel }, apiKey);
   if (!cssText) {
     logger.warn('No CSS generated for page personalization');
     return;
