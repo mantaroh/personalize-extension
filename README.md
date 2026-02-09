@@ -66,6 +66,12 @@ CI から配布される Zip ファイルは、Chrome / Safari 用と Firefox �
 - Safari では WebExtension をそのまま読み込むことができません。Zip を展開した後、Xcode の「Convert Web Extension」機能を利用して Safari App Extension プロジェクトを生成し、署名付きでビルドする必要があります。
 - テスト目的であれば、Xcode から Safari を実行し、開発メニューを有効化して動作確認する方法が簡便です。
 
+## OpenAI 設定
+
+- 拡張のオプションページから OpenAI API キー（sk-...）を保存してください。
+- 既定のモデルは `gpt-4o-mini` を利用します。必要に応じてコードの `OPENAI_MODEL_NAME` を変更してください。
+- 401 エラーが出る場合は、API キーの有効性とモデルのアクセス権（一般提供モデルか）を確認してください。
+
 ## 今後の拡張
 
 - ユーザーごとの詳細な嗜好分析の実装
